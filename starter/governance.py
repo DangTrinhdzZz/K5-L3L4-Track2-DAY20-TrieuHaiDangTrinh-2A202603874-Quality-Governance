@@ -38,7 +38,11 @@ def find_pii_spans(text: str) -> list[PiiSpan]:
     Khi bị kẹt, xem docs/PSEUDOCODE.md và Ch7 s67–s82 và s97.
     """
     if not text: return []
-    patterns=[("EMAIL",_EMAIL), ("PHONE",r"(?<!\d)(?:\+84\s?|0)(?:3|5|7|8|9)[\d .-]{8,12}(?!\d)"), ("NATIONAL_ID",r"(?<!\d)\d{12}(?!\d)")]
+    patterns=[
+        ("EMAIL", rf"(?<![A-Za-z0-9]){_EMAIL}(?![A-Za-z0-9])"),
+        ("PHONE", r"(?<![A-Za-z0-9_.-])(?:\+84\s?|0)(?:3|5|7|8|9)(?:\d[ .-]?){7}\d(?![A-Za-z0-9_])"),
+        ("NATIONAL_ID", r"(?<![A-Za-z0-9])\d{12}(?![A-Za-z0-9])"),
+    ]
     found=[]
     for typ,pat in patterns:
         for m in re.finditer(pat,text):
