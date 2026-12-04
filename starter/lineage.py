@@ -34,7 +34,8 @@ def build_run_event(context: RunContext, event_type: str, inputs: list[DatasetRe
     if event_type not in {"START", "COMPLETE", "FAIL"}:
         raise ValueError("Loại sự kiện lineage chưa được hỗ trợ")
     sources = [dataset(ref) for ref in sorted(inputs)]
-    raise NotImplementedError("TODO CP4: build_run_event")
+    targets = [] if event_type != "COMPLETE" else [dataset(ref, column_lineage_facet(ref, column_edges)) for ref in sorted(outputs)]
+    return to_wire(context, event_type, sources, targets)
 
 
 def trace_impact(events: list[dict], origin: ColumnRef, run_ids: set[str],
@@ -50,4 +51,22 @@ def trace_impact(events: list[dict], origin: ColumnRef, run_ids: set[str],
 
     Khi bị kẹt, xem docs/PSEUDOCODE.md và Ch5 s45–s58, Ch7 s75–s77 và s96.
     """
-    raise NotImplementedError("TODO CP4: trace_impact")
+    grouped=defaultdict(list)
+    for event in events:
+        if event["run"]["runId"] in run_ids: grouped[event["run"]["runId"]].append(event)
+    observed=set()
+    for items in grouped.values():
+        types={e["eventType"] for e in items}
+        if not ({"START","COMPLETE"} <= types): continue
+        for event in items:
+            if event["eventType"] != "COMPLETE": continue
+            for out in event.get("outputs",[]):
+                for field, facet in out.get("facets",{}).get("columnLineage",{}).get("fields",{}).items():
+                    target=ColumnRef(out["namespace"],out["name"],field)
+                    for src in facet.get("inputFields",[]): observed.add(ColumnEdge(ColumnRef(src["namespace"],src["name"],src["field"]),target))
+    confirmed=reachable(origin, observed); possible=reachable(origin, observed | expected_edges)
+    impacts={}; paths={}
+    for ref,path in possible.items():
+        if ref==origin: continue
+        key=f"{ref.name}/{ref.field}"; impacts[key]="CONFIRMED_IMPACT" if ref in confirmed else "POSSIBLE_IMPACT"; paths[key]=path
+    return ImpactResult(f"{len(observed & expected_edges)}/{len(expected_edges)}", sorted(observed), impacts, paths)

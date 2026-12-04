@@ -27,7 +27,14 @@ def validate_envelope(raw: object) -> str | None:
     if not isinstance(source, dict):
         return "MISSING_SOURCE"
     # parse_utc(value) báo ValueError khi mốc không phải ISO 8601 UTC có Z.
-    raise NotImplementedError("TODO CP2: validate_envelope")
+    oid = after.get("order_id")
+    if not isinstance(oid, str) or not oid.strip(): return "EMPTY_ORDER_ID"
+    seq = source.get("source_seq")
+    if type(seq) is not int or seq < 0: return "BAD_SOURCE_SEQ"
+    try: parse_utc(after.get("event_at")); parse_utc(raw.get("ingest_ts"))
+    except (TypeError, ValueError): return "BAD_TIMESTAMP"
+    if not isinstance(raw.get("ingest_id"), str) or not raw["ingest_id"].strip(): return "BAD_INGEST_ID"
+    return None
 
 
 def deduplicate(events: list[Event]) -> DedupResult:
@@ -38,7 +45,12 @@ def deduplicate(events: list[Event]) -> DedupResult:
 
     Khi bị kẹt, xem docs/PSEUDOCODE.md và Ch4 s32–s44.
     """
-    raise NotImplementedError("TODO CP2: deduplicate")
+    groups = group_by_key(events); kept=[]; replay=[]; quarantine=[]
+    for key in sorted(groups):
+        group = sorted(groups[key], key=lambda e: (e.ingest_ts, e.ingest_id))
+        if len({e.payload for e in group}) > 1: quarantine.extend(e.ingest_id for e in group)
+        else: kept.append(group[0]); replay.extend(e.ingest_id for e in group[1:])
+    return DedupResult(kept, replay, quarantine)
 
 
 def reconcile(con: DuckDBPyConnection, candidate_id: str, cutoff: datetime) -> GateResult:
@@ -52,4 +64,9 @@ def reconcile(con: DuckDBPyConnection, candidate_id: str, cutoff: datetime) -> G
 
     Khi bị kẹt, xem docs/PSEUDOCODE.md và Ch4 s32–s44.
     """
-    raise NotImplementedError("TODO CP2: reconcile")
+    upstream, count, groups = compare_groups(con, candidate_id, cutoff)
+    if upstream: return GateResult("HOLD", "UPSTREAM_HOLD", groups, [])
+    if count == 0: return GateResult("HOLD", "EMPTY_SILVER", groups, [])
+    orders = compare_orders(con, candidate_id, cutoff)
+    if groups or orders: return GateResult("HOLD", "GROUP_MISMATCH", groups, orders)
+    return GateResult("PUBLISH", "RECONCILED", [], [])
